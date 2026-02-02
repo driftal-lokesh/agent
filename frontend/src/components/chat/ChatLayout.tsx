@@ -1,55 +1,125 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { Chat, Message, Model, AVAILABLE_MODELS } from '@/types/chat';
-import { mockChats } from '@/data/mockChats';
 import { ChatSidebar, SidebarToggle } from './ChatSidebar';
 import { ChatHeader } from './ChatHeader';
 import { MessageList } from './MessageList';
 import { ChatInput } from './ChatInput';
 import { useTheme } from '@/hooks/useTheme';
+import { sendMessage } from '@/lib/api';
+import { useToast } from '@/hooks/use-toast';
 
-// Mock AI responses
-const mockResponses = [
-  "That's a great question! Let me explain...\n\nHere's a comprehensive overview:\n\n1. **First point**: Understanding the basics is crucial\n2. **Second point**: Practice makes perfect\n3. **Third point**: Don't hesitate to ask questions\n\n```javascript\n// Here's an example\nconst example = () => {\n  console.log('Hello, World!');\n};\n```\n\nFeel free to ask if you need more clarification!",
-  "I'd be happy to help with that!\n\nHere's what you need to know:\n\n- The concept is relatively straightforward\n- There are multiple approaches you can take\n- Each has its own advantages\n\n> Pro tip: Start with the simplest solution and iterate from there.\n\nWould you like me to elaborate on any specific aspect?",
-  "Excellent question! Here's my detailed response:\n\n## Overview\n\nThis is a fascinating topic that touches on several key areas:\n\n1. Core concepts\n2. Practical applications\n3. Best practices\n\n```python\ndef example_function(param):\n    \"\"\"A simple example\"\"\"\n    return f\"Result: {param}\"\n```\n\nLet me know if you'd like to dive deeper into any of these areas!",
-];
+// LocalStorage key for chat history
+const CHAT_STORAGE_KEY = 'aura-chat-history';
+
+// Load chats from localStorage
+const loadChatsFromStorage = (): Chat[] => {
+  try {
+    const stored = localStorage.getItem(CHAT_STORAGE_KEY);
+    if (stored) {
+      const parsed = JSON.parse(stored);
+      return parsed.map((chat: any) => ({
+        ...chat,
+        createdAt: new Date(chat.createdAt),
+        updatedAt: new Date(chat.updatedAt),
+        messages: chat.messages.map((msg: any) => ({
+          ...msg,
+          timestamp: new Date(msg.timestamp),
+        })),
+      }));
+    }
+  } catch (error) {
+    console.error('Failed to load chats from storage:', error);
+  }
+  return [];
+};
+
+// Save chats to localStorage
+const saveChatsToStorage = (chats: Chat[]) => {
+  try {
+    localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(chats));
+  } catch (error) {
+    console.error('Failed to save chats to storage:', error);
+  }
+};
 
 export function ChatLayout() {
   const { theme, toggleTheme } = useTheme();
-  const [chats, setChats] = useState<Chat[]>(mockChats);
-  const [currentChatId, setCurrentChatId] = useState<string | null>('1');
+  const { toast } = useToast();
+  const [chats, setChats] = useState<Chat[]>(() => loadChatsFromStorage());
+  const [currentChatId, setCurrentChatId] = useState<string | null>(() => {
+    const loaded = loadChatsFromStorage();
+    return loaded.length > 0 ? loaded[0].id : null;
+  });
   const [selectedModel, setSelectedModel] = useState<Model>(AVAILABLE_MODELS[0]);
   const [isTyping, setIsTyping] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const currentChat = chats.find((c) => c.id === currentChatId);
 
-  const handleNewChat = useCallback(() => {
+  // Save chats to localStorage whenever they change
+  useEffect(() => {
+    if (chats.length > 0) {
+      saveChatsToStorage(chats);
+    }
+  }, [chats]);
+
+  const handleNewChat = useCallback(async (): Promise<string> => {
+    const newChatId = Date.now().toString();
+    
     const newChat: Chat = {
-      id: Date.now().toString(),
+      id: newChatId,
       title: 'New Conversation',
       messages: [],
       createdAt: new Date(),
       updatedAt: new Date(),
     };
+    
     setChats((prev) => [newChat, ...prev]);
-    setCurrentChatId(newChat.id);
+    setCurrentChatId(newChatId);
     setSidebarOpen(false);
+    
+    // Send greeting for new chat
+    setIsTyping(true);
+    try {
+      const greeting = await sendMessage(newChatId, "", true);
+      
+      const greetingMessage: Message = {
+        id: `${newChatId}-greeting`,
+        role: 'assistant',
+        content: greeting,
+        timestamp: new Date(),
+      };
+      
+      setChats((prev) =>
+        prev.map((chat) =>
+          chat.id === newChatId
+            ? { ...chat, messages: [greetingMessage], updatedAt: new Date() }
+            : chat
+        )
+      );
+    } catch (error) {
+      console.error('Failed to get greeting:', error);
+    } finally {
+      setIsTyping(false);
+    }
+    
+    return newChatId;
   }, []);
 
-  const handleSendMessage = useCallback((content: string) => {
-    if (!currentChatId) return;
-
+  const sendMessageToChat = useCallback(async (chatId: string, content: string) => {
+    const uniqueId = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+    
     const userMessage: Message = {
-      id: `${currentChatId}-${Date.now()}`,
+      id: `${chatId}-${uniqueId}-user`,
       role: 'user',
       content,
       timestamp: new Date(),
     };
 
+    // Add user message to chat
     setChats((prev) =>
       prev.map((chat) =>
-        chat.id === currentChatId
+        chat.id === chatId
           ? {
               ...chat,
               messages: [...chat.messages, userMessage],
@@ -60,19 +130,21 @@ export function ChatLayout() {
       )
     );
 
-    // Simulate AI response
     setIsTyping(true);
-    setTimeout(() => {
+
+    try {
+      const response = await sendMessage(chatId, content);
+      
       const aiMessage: Message = {
-        id: `${currentChatId}-${Date.now()}-ai`,
+        id: `${chatId}-${uniqueId}-ai`,
         role: 'assistant',
-        content: mockResponses[Math.floor(Math.random() * mockResponses.length)],
+        content: response,
         timestamp: new Date(),
       };
 
       setChats((prev) =>
         prev.map((chat) =>
-          chat.id === currentChatId
+          chat.id === chatId
             ? {
                 ...chat,
                 messages: [...chat.messages, aiMessage],
@@ -81,48 +153,128 @@ export function ChatLayout() {
             : chat
         )
       );
-      setIsTyping(false);
-    }, 1500 + Math.random() * 1000);
-  }, [currentChatId]);
+    } catch (error) {
+      console.error('Failed to send message:', error);
+      
+      const errorMessage: Message = {
+        id: `${chatId}-${uniqueId}-error`,
+        role: 'assistant',
+        content: `Sorry, I encountered an error: ${error instanceof Error ? error.message : 'Unknown error'}. Please try again.`,
+        timestamp: new Date(),
+      };
 
-  const handleRegenerate = useCallback(() => {
-    if (!currentChatId || !currentChat) return;
-    
-    // Remove last AI message and regenerate
-    const messages = currentChat.messages;
-    if (messages.length > 0 && messages[messages.length - 1].role === 'assistant') {
       setChats((prev) =>
         prev.map((chat) =>
-          chat.id === currentChatId
-            ? { ...chat, messages: messages.slice(0, -1) }
+          chat.id === chatId
+            ? {
+                ...chat,
+                messages: [...chat.messages, errorMessage],
+                updatedAt: new Date(),
+              }
             : chat
         )
       );
-      
-      setIsTyping(true);
-      setTimeout(() => {
-        const aiMessage: Message = {
-          id: `${currentChatId}-${Date.now()}-ai`,
-          role: 'assistant',
-          content: mockResponses[Math.floor(Math.random() * mockResponses.length)],
-          timestamp: new Date(),
-        };
+    } finally {
+      setIsTyping(false);
+    }
+  }, []);
 
+  const handleSendMessage = useCallback(async (content: string) => {
+    let chatId = currentChatId;
+    
+    // If no chat is selected, create a new one first
+    if (!chatId) {
+      chatId = await handleNewChat();
+      // Wait a bit for greeting to appear before sending user message
+      await new Promise(resolve => setTimeout(resolve, 300));
+    }
+
+    await sendMessageToChat(chatId, content);
+  }, [currentChatId, sendMessageToChat, handleNewChat]);
+
+  const handleRegenerate = useCallback(async () => {
+    if (!currentChatId || !currentChat) return;
+    
+    const messages = currentChat.messages;
+    if (messages.length > 0 && messages[messages.length - 1].role === 'assistant') {
+      const lastUserMessage = [...messages].reverse().find(m => m.role === 'user');
+      
+      if (lastUserMessage) {
+        // Remove the last AI message
         setChats((prev) =>
           prev.map((chat) =>
             chat.id === currentChatId
-              ? {
-                  ...chat,
-                  messages: [...chat.messages, aiMessage],
-                  updatedAt: new Date(),
-                }
+              ? { ...chat, messages: messages.slice(0, -1), updatedAt: new Date() }
               : chat
           )
         );
-        setIsTyping(false);
-      }, 1500);
+        
+        setIsTyping(true);
+        
+        try {
+          const response = await sendMessage(currentChatId, lastUserMessage.content);
+          
+          const uniqueId = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+          const aiMessage: Message = {
+            id: `${currentChatId}-${uniqueId}-regen`,
+            role: 'assistant',
+            content: response,
+            timestamp: new Date(),
+          };
+
+          setChats((prev) =>
+            prev.map((chat) =>
+              chat.id === currentChatId
+                ? { ...chat, messages: [...chat.messages, aiMessage], updatedAt: new Date() }
+                : chat
+            )
+          );
+        } catch (error) {
+          console.error('Failed to regenerate:', error);
+        } finally {
+          setIsTyping(false);
+        }
+      }
     }
   }, [currentChatId, currentChat]);
+
+  const handleDeleteChat = useCallback((chatId: string) => {
+    setChats((prev) => {
+      const filtered = prev.filter((c) => c.id !== chatId);
+      
+      if (chatId === currentChatId) {
+        if (filtered.length > 0) {
+          setCurrentChatId(filtered[0].id);
+        } else {
+          setCurrentChatId(null);
+          handleNewChat();
+        }
+      }
+      
+      return filtered;
+    });
+  }, [currentChatId, handleNewChat]);
+
+  const handleShareChat = useCallback(() => {
+    if (!currentChat) return;
+    
+    const chatText = currentChat.messages
+      .map(msg => `${msg.role === 'user' ? 'You' : 'Agent'}: ${msg.content}`)
+      .join('\n\n');
+    
+    navigator.clipboard.writeText(chatText).then(() => {
+      toast({ title: 'Copied to clipboard!', description: 'Chat conversation has been copied.' });
+    }).catch(() => {
+      toast({ title: 'Failed to copy', description: 'Could not copy chat to clipboard.', variant: 'destructive' });
+    });
+  }, [currentChat, toast]);
+
+  // Auto-create first chat if none exist
+  useEffect(() => {
+    if (chats.length === 0 && !currentChatId) {
+      handleNewChat();
+    }
+  }, [chats.length, currentChatId]); // Removed handleNewChat from deps to avoid loop
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-background">
@@ -139,12 +291,13 @@ export function ChatLayout() {
       
       <SidebarToggle onClick={() => setSidebarOpen(true)} />
       
-      {/* Main chat area */}
       <main className="flex-1 flex flex-col min-w-0 h-full">
         <ChatHeader
           title={currentChat?.title || 'New Conversation'}
           selectedModel={selectedModel}
           onModelChange={setSelectedModel}
+          onShare={handleShareChat}
+          onDelete={() => currentChatId && handleDeleteChat(currentChatId)}
         />
         
         <MessageList

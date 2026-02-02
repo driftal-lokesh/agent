@@ -9,6 +9,7 @@ export interface Chat {
   id: string;
   title: string;
   messages: Message[];
+  token?: string;  // OAuth token for this chat session
   createdAt: Date;
   updatedAt: Date;
 }
@@ -27,8 +28,8 @@ export const AVAILABLE_MODELS: Model[] = [
 ];
 
 export const SUGGESTION_PROMPTS = [
-  'Explain quantum computing in simple terms',
-  'Write a Python function to sort a list',
-  'Help me plan a trip to Hyderabad',
-  'Brainstorm startup ideas for 2024',
+  'Set filters to test data',
+  'I want to configure user ID 932187',
+  'Run in full mode',
+  'Configure filters and run in manual mode',
 ];
