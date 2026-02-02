@@ -2,9 +2,7 @@
  * API client for communicating with the URL Generator Agent backend.
  */
 
-// In production, use relative URLs. In development, use the env var or default to localhost
-const API_BASE_URL = import.meta.env.VITE_API_URL || 
-  (import.meta.env.PROD ? '' : 'http://localhost:8000');
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
 interface ChatResponse {
   response: string;
@@ -14,7 +12,7 @@ interface ChatResponse {
 /**
  * Send a message to the chat agent and get a response.
  */
-export async function sendMessage(chatId: string, message: string, isNewChat: boolean = false): Promise<string> {
+export async function sendMessage(chatId: string, message: string): Promise<string> {
   const response = await fetch(`${API_BASE_URL}/api/chat`, {
     method: 'POST',
     headers: {
@@ -23,7 +21,6 @@ export async function sendMessage(chatId: string, message: string, isNewChat: bo
     body: JSON.stringify({
       chat_id: chatId,
       message: message,
-      is_new_chat: isNewChat,
     }),
   });
 

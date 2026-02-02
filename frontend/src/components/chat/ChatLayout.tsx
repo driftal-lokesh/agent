@@ -63,7 +63,7 @@ export function ChatLayout() {
     }
   }, [chats]);
 
-  const handleNewChat = useCallback(async (): Promise<string> => {
+  const handleNewChat = useCallback((): string => {
     const newChatId = Date.now().toString();
     
     const newChat: Chat = {
@@ -77,31 +77,6 @@ export function ChatLayout() {
     setChats((prev) => [newChat, ...prev]);
     setCurrentChatId(newChatId);
     setSidebarOpen(false);
-    
-    // Send greeting for new chat
-    setIsTyping(true);
-    try {
-      const greeting = await sendMessage(newChatId, "", true);
-      
-      const greetingMessage: Message = {
-        id: `${newChatId}-greeting`,
-        role: 'assistant',
-        content: greeting,
-        timestamp: new Date(),
-      };
-      
-      setChats((prev) =>
-        prev.map((chat) =>
-          chat.id === newChatId
-            ? { ...chat, messages: [greetingMessage], updatedAt: new Date() }
-            : chat
-        )
-      );
-    } catch (error) {
-      console.error('Failed to get greeting:', error);
-    } finally {
-      setIsTyping(false);
-    }
     
     return newChatId;
   }, []);
@@ -182,11 +157,9 @@ export function ChatLayout() {
   const handleSendMessage = useCallback(async (content: string) => {
     let chatId = currentChatId;
     
-    // If no chat is selected, create a new one first
+    // If no chat is selected, create a new one
     if (!chatId) {
-      chatId = await handleNewChat();
-      // Wait a bit for greeting to appear before sending user message
-      await new Promise(resolve => setTimeout(resolve, 300));
+      chatId = handleNewChat();
     }
 
     await sendMessageToChat(chatId, content);
@@ -274,7 +247,7 @@ export function ChatLayout() {
     if (chats.length === 0 && !currentChatId) {
       handleNewChat();
     }
-  }, [chats.length, currentChatId]); // Removed handleNewChat from deps to avoid loop
+  }, [chats.length, currentChatId, handleNewChat]);
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-background">

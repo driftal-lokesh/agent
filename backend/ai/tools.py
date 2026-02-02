@@ -1,30 +1,30 @@
 """
 URL Generator Tool implemented as an LLM.
 
-Given exactly five parameters (interface, FullMode, manualMode, users, filters),
+Given exactly four parameters (FullMode, manualMode, users, filters),
 it builds a single URL string to call the SAP endpoint.
 """
 
-import sys
 import os
 import httpx
 from langchain_core.tools import tool
 from langchain_ollama import ChatOllama
+from dotenv import load_dotenv
 from ai.token import get_token_sync
 from pydantic import BaseModel, Field
 
-# Add backend directory to path for config import
-backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if backend_dir not in sys.path:
-    sys.path.insert(0, backend_dir)
+load_dotenv()
 
-from config import SAP_API_BASE_URL, OLLAMA_BASE_URL, URL_GEN_MODEL, URL_GEN_TEMPERATURE
+SAP_API_BASE_URL = os.getenv(
+    "SAP_API_BASE_URL",
+    "https://d409adf3trial.it-cpitrial06-rt.cfapps.us10-001.hana.ondemand.com/http/ai_test",
+)
 
 # Dedicated LLM for URL generation
 url_llm = ChatOllama(
-    model=URL_GEN_MODEL,
-    temperature=URL_GEN_TEMPERATURE,
-    base_url=OLLAMA_BASE_URL,
+    model="phi4-mini:latest",
+    temperature=0.0,
+    base_url=os.getenv("OLLAMA_BASE_URL", "http://localhost:11434"),
 )
 
 
@@ -38,12 +38,11 @@ def url_gen(params: dict) -> str:
     """
     Use an LLM to build the final URL string.
 
-    Expected keys in `params` (interface is mandatory, others optional - only these 5 are allowed):
+    Expected keys in `params` (all optional but only these 4 are allowed):
     - FullMode: "Y" or "N"
     - manualMode: "Y" or "N"
     - users: user id string
     - filters: filter string
-    - interface: interface name
 
     Behavior:
     1) Use the LLM to generate a single URL string (no extra text).
@@ -54,12 +53,10 @@ def url_gen(params: dict) -> str:
     manual_mode = params.get("manualMode", "")
     users = params.get("users", "")
     filters = params.get("filters", "")
-    interface = params.get("interface", "")
 
     prompt = f"""
 You are a strict URL builder.
-You will be given up to five parameters:
-- interface (mandatory - name of the interface)
+You will be given up to four parameters:
 - FullMode
 - manualMode
 - users
@@ -75,7 +72,6 @@ RULES:
 
 Example:
 input parameters:
-- interface: ai_test
 - FullMode: Y
 - manualMode: Y
 - users: 932187
@@ -90,7 +86,6 @@ BASE URL:
 {SAP_API_BASE_URL}
 
 PARAMETERS:
-- interface: {interface}
 - FullMode={full_mode}
 - manualMode={manual_mode}
 - users={users}
